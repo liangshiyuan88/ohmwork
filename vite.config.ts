@@ -8,7 +8,7 @@ import mdx from "@mdx-js/rollup"
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
 import rehypeKatex from "rehype-katex"
-import { SITE_PAGES, pageHtml, sitemapXml } from "./src/site/seo.ts"
+import { SITE_PAGES, notFoundHtml, pageHtml, rebaseAssetUrls, sitemapXml } from "./src/site/seo.ts"
 
 /**
  * One HTML file per page, so a deep link answers 200 with its own title and share card
@@ -25,8 +25,10 @@ function sitePages(): Plugin {
       if (!dir) throw new Error("ohmwork:site-pages: the build has no output directory")
       const shell = fs.readFileSync(path.join(dir, "index.html"), "utf8")
       const write = (file: string, html: string) => {
+        // assets are relative to the output root; each subdirectory needs its own way back
+        const depth = file.split("/").length - 1
         fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
-        fs.writeFileSync(path.join(dir, file), html)
+        fs.writeFileSync(path.join(dir, file), rebaseAssetUrls(html, depth))
       }
       for (const page of SITE_PAGES) {
         const html = pageHtml(shell, page)
@@ -37,13 +39,15 @@ function sitePages(): Plugin {
         write(`${page.path.slice(1)}.html`, html)
         write(`${page.path.slice(1)}/index.html`, html)
       }
-      write("404.html", pageHtml(shell, undefined))
+      write("404.html", notFoundHtml(shell))
       write("sitemap.xml", sitemapXml())
     },
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // relative asset URLs in built HTML; dev/test keep the root base (Vitest needs it)
+  base: command === "build" ? "./" : "/",
   plugins: [
     // Lessons are MDX: prose + formulas ($…$ via KaTeX) + live React widgets.
     {
@@ -65,4 +69,4 @@ export default defineConfig({
     setupFiles: ["src/tests/setup.ts"],
     css: false,
   },
-})
+}))

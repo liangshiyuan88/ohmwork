@@ -108,6 +108,41 @@ export function pageHtml(html: string, page: PageMeta | undefined): string {
   }, html)
 }
 
+/**
+ * Vite emits asset URLs relative to the output root ("./assets/...", "./favicon.svg").
+ * The extra HTML files this build writes live in subfolders, so lift every local
+ * src/href back to the root with one "../" per directory. Absolute share-card
+ * URLs are left alone: Open Graph needs the full https URL.
+ */
+export function rebaseAssetUrls(html: string, depth: number): string {
+  if (depth <= 0) return html
+  const prefix = "../".repeat(depth)
+  return html.replace(/((?:src|href)=")(\.?\/[^"]+)(")/g, (whole, open: string, url: string, close: string) => {
+    if (url.startsWith("//")) return whole
+    return `${open}${prefix}${url.replace(/^\.?\//, "")}${close}`
+  })
+}
+
+/**
+ * GitHub Pages serves 404.html for unknown deep URLs but keeps the deep URL in the
+ * address bar, so static "./assets/..." would resolve to a nonexistent folder.
+ * Set a relative <base> before Vite's asset tags load: it works at any depth and
+ * still keeps dist/ movable to any subdirectory.
+ */
+export function notFoundHtml(html: string): string {
+  const script = `<script>
+      (function () {
+        var depth = location.pathname.split("/").filter(Boolean).length
+        var base = document.createElement("base")
+        base.href = depth ? "../".repeat(depth) : "./"
+        document.head.insertBefore(base, document.head.firstChild)
+      })()
+    </script>`
+  const charset = '<meta charset="UTF-8" />'
+  if (!html.includes(charset)) throw new Error(`notFoundHtml: index.html needs ${charset}`)
+  return pageHtml(html.replace(charset, `${charset}\n    ${script}`), undefined)
+}
+
 export function sitemapXml(pages: PageMeta[] = SITE_PAGES): string {
   const urls = pages.map((p) => `  <url><loc>${esc(SITE.origin + p.path)}</loc></url>`).join("\n")
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`

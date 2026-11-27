@@ -6,7 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { CHAPTERS, LESSONS, chapterPath, lessonPath } from "@/curriculum/curriculum"
-import { NOT_FOUND_TITLE, SITE, SITE_PAGES, pageHtml, pageMeta, sitemapXml } from "@/site/seo"
+import { NOT_FOUND_TITLE, SITE, SITE_PAGES, notFoundHtml, pageHtml, pageMeta, rebaseAssetUrls, sitemapXml } from "@/site/seo"
 import { TOOLS, toolPath } from "@/site/tools"
 
 const indexHtml = fs.readFileSync(path.resolve(import.meta.dirname, "../../index.html"), "utf8")
@@ -80,6 +80,29 @@ describe("page HTML", () => {
     // vite dev serves index.html as written; the build rewrites it from SITE
     expect(indexHtml).toContain(`<title>${SITE.title}</title>`)
     expect(indexHtml).toContain(`<meta name="description" content="${SITE.description}" />`)
+  })
+
+  it("gives the 404 fallback a relative base before assets load", () => {
+    const html = notFoundHtml(indexHtml)
+    expect(html).toContain('document.createElement("base")')
+    expect(html).toContain('"../".repeat(depth)')
+    expect(html).toContain('<meta name="robots" content="noindex" />')
+    expect(html.indexOf("createElement")).toBeLessThan(html.indexOf("theme-color"))
+  })
+
+  it("lifts local asset URLs back to the root in nested HTML, without touching share URLs", () => {
+    const html = [
+      '<link rel="icon" href="./favicon.svg" />',
+      '<script type="module" src="./assets/index.js"></script>',
+      `<link rel="canonical" href="${SITE.origin}/learn/basics/ohms-law" />`,
+      `<meta property="og:image" content="${SITE.origin}/og.png" />`,
+    ].join("")
+    expect(rebaseAssetUrls(html, 0)).toBe(html)
+    const nested = rebaseAssetUrls(html, 2)
+    expect(nested).toContain('href="../../favicon.svg"')
+    expect(nested).toContain('src="../../assets/index.js"')
+    expect(nested).toContain(`href="${SITE.origin}/learn/basics/ohms-law"`)
+    expect(nested).toContain(`content="${SITE.origin}/og.png"`)
   })
 
   it("lists every page in the sitemap", () => {
