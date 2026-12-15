@@ -1,40 +1,18 @@
-import type { LucideIcon } from "lucide-react"
-import { Activity, AudioWaveform, BatteryCharging, Binary, CircuitBoard, Cpu, RadioTower, ScanSearch, Shapes, Thermometer, Triangle, Zap } from "lucide-react"
+import { Activity, AudioWaveform, BatteryCharging, Binary, CircuitBoard, Cpu, Microchip, RadioTower, ScanSearch, Shapes, Thermometer, Triangle, Zap } from "lucide-react"
+import { defineCurriculum, type Stage } from "jim-learn/kit/config"
+import { CHAPTERS_EN, LESSONS_EN, STAGES_EN } from "./curriculum.en.ts"
+
+export type { Chapter, Level, LessonMeta, LessonRef, Stage } from "jim-learn/kit/config"
 
 /*
  * The whole course in one place: stages → chapters → lessons, in learning
  * order. A lesson's text lives in src/content/<chapter id>/<lesson slug>.mdx;
- * everything the site needs to list, link and search it lives here.
+ * everything the site needs to list, link and search it lives here. The English
+ * words are in curriculum.en.ts.
+ *
+ * The lookups, paths and per-language words (LESSONS, findLesson, lessonPath, lessonText…) are
+ * jim-learn/kit's defineCurriculum. vite.config.ts and the kit's scripts load this file in plain Node.
  */
-
-export type Level = "入门" | "基础" | "进阶"
-
-export interface LessonMeta {
-  slug: string
-  title: string
-  /** One sentence: what you will be able to do after this lesson. */
-  summary: string
-  level: Level
-  /** Honest reading + playing time. */
-  minutes: number
-  /** Extra search terms: English names, abbreviations, part numbers. */
-  keywords?: string[]
-}
-
-export interface Chapter {
-  id: string
-  title: string
-  summary: string
-  icon: LucideIcon
-  lessons: LessonMeta[]
-}
-
-export interface Stage {
-  id: string
-  title: string
-  summary: string
-  chapters: Chapter[]
-}
 
 export const STAGES: Stage[] = [
   {
@@ -215,37 +193,26 @@ export const STAGES: Stage[] = [
       },
     ],
   },
+  {
+    id: "teardowns",
+    title: "拆板子 · 开源开发板",
+    summary: "把学过的东西用到真实的板子上：拿公开原理图的开发板，按功能一块一块拆开读，看每个元件为什么在那儿。",
+    chapters: [
+      {
+        id: "boards",
+        title: "拆开源开发板",
+        summary: "从电源读到主芯片：每块板子分成几个功能块，先猜，再一步步读图，再动手试。",
+        icon: Microchip,
+        lessons: [
+          { slug: "arduino-uno", title: "拆一块 Arduino Uno", summary: "电源怎么自动切换，程序怎么下载进去，打开串口为什么会复位。", level: "进阶", minutes: 30, keywords: ["Arduino", "Uno", "ATmega328P", "ATmega16U2", "auto reset", "自动复位", "电源切换", "FDN340P", "LMV358", "NCP1117", "开发板", "teardown"] },
+          { slug: "raspberry-pi-pico", title: "拆一块 Raspberry Pi Pico", summary: "一颗升降压芯片怎么从 1.8–5.5 V 稳出 3.3 V，程序放在哪，按住 BOOTSEL 为什么会变成 U 盘。", level: "进阶", minutes: 30, keywords: ["Raspberry Pi", "Pico", "RP2040", "树莓派", "RT6150", "buck-boost", "升降压", "W25Q16", "QSPI", "BOOTSEL", "UF2", "VSYS", "开发板", "teardown"] },
+          { slug: "esp32-devkitc", title: "拆一块 ESP32-DevKitC", summary: "模组里藏着什么，两只三极管怎么让它自己进下载模式，开机时哪几个脚碰不得。", level: "进阶", minutes: 30, keywords: ["ESP32", "DevKitC", "ESP32-WROOM-32E", "CP2102N", "esptool", "自动下载", "下载模式", "EN", "GPIO0", "BOOT", "strapping", "AMS1117", "开发板", "teardown"] },
+        ],
+      },
+    ],
+  },
 ]
 
-export interface LessonRef {
-  stage: Stage
-  chapter: Chapter
-  lesson: LessonMeta
-  /** "basics/ohms-law": the lesson's id everywhere (URL, progress, content path). */
-  key: string
-  /** Position in the whole course, from 0. */
-  index: number
-}
+export const curriculum = defineCurriculum(STAGES, { stages: STAGES_EN, chapters: CHAPTERS_EN, lessons: LESSONS_EN })
 
-export const CHAPTERS: Chapter[] = STAGES.flatMap((s) => s.chapters)
-
-export const LESSONS: LessonRef[] = STAGES.flatMap((stage) =>
-  stage.chapters.flatMap((chapter) => chapter.lessons.map((lesson) => ({ stage, chapter, lesson, key: `${chapter.id}/${lesson.slug}`, index: 0 }))),
-).map((ref, index) => ({ ...ref, index }))
-
-const byKey = new Map(LESSONS.map((l) => [l.key, l]))
-
-export function findLesson(chapterId: string | undefined, slug: string | undefined): LessonRef | undefined {
-  return byKey.get(`${chapterId}/${slug}`)
-}
-
-export function findChapter(chapterId: string | undefined): { stage: Stage; chapter: Chapter } | undefined {
-  for (const stage of STAGES) {
-    const chapter = stage.chapters.find((c) => c.id === chapterId)
-    if (chapter) return { stage, chapter }
-  }
-  return undefined
-}
-
-export const lessonPath = (key: string) => `/learn/${key}`
-export const chapterPath = (chapterId: string) => `/learn/${chapterId}`
+export const { CHAPTERS, LESSONS, findLesson, findChapter, lessonPath, chapterPath, stageText, chapterText, lessonText, levelText } = curriculum

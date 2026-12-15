@@ -18,7 +18,7 @@
 
 标题、难度、时长由页面从 `curriculum.ts` 读出来显示，**MDX 里不要再写一级标题和 frontmatter**。
 
-工具包（`src/lab/`）、设计系统组件（`src/components/ui/`）、站点外壳（`src/site/`）、`curriculum.ts` 是公共文件。写课程时不要改它们；缺什么零件，先在自己章节的 `widgets` 目录里做一个。
+站点外壳、课程页、实验外框和图表（`Lab`、`Plot`、`Timing`）、设计系统组件都在 [jim-learn/kit](https://github.com/linjiejim/jim-learn/blob/main/docs/kit.md) 里，各门课共用，不在本仓库；`src/lab/` 里是本课自己的电路图、立体视图和颜色。写课程时不要改公共的部分；缺什么零件，先在自己章节的 `widgets` 目录里做一个；要改公共部分，到 jim-learn 改，各门课一起升级。
 
 ## 一节课的结构
 
@@ -266,6 +266,32 @@ export function OhmsLawLab() {
 
 需要别的数据颜色时用 `catVar("teal")`（`@/lib/categorical`，九种：gray red orange amber green teal blue purple pink）。
 
+### 立体视图（试点）
+
+少数实验在标题栏有「平面 / 立体」切换。只在第三维本身就是要教的东西时才做，不做装饰；拖滑块看曲线、时序、原理图都用平面。现在有这些：
+
+| 实验 | 立体图 | 课 |
+| --- | --- | --- |
+| `DipolePatternLab` | 切掉四分之一的方向图实体，切面就是平面极坐标图 | 天线 |
+| `<BoardMap solid>` | 拆板子：照厂家设计文件搭的真板子，见下面「拆板子」里的「立体板子」 | 拆板子三课 |
+| `FourierLab` | 各次谐波沿频率轴排开，正面看是时域，侧面看是频谱 | 频谱与分贝 |
+| `EmWaveLab` | 电场、磁场两组箭头互相垂直，沿前进方向传播 | 电磁波与无线电频谱 |
+| `TiltLab` | 绕 Y 轴倾斜的板子，重力分到 X、Z 轴 | 运动与位置传感器 |
+| `ReturnPathLab` | 顶层和地平面拉开，回流贴在信号线正下方、绕开槽 | 布局、接地与 EMC |
+
+- **平面图永远是默认，课程的加载不变。** 立体图是单独的模块，用 `lazySolid(() => import("./XxxSolid"))` 包一层，读者指向切换或选「立体」时才下载。three.js 和下面的工具包是所有立体图共用的一块（压缩后约 146 KB），每个场景自己再有 2–3 KB。
+- 实验里这样接：`<Lab actions={<ViewToggle value={view} onChange={setView} preload={Xxx.preload} />}>`，舞台里 `view === "solid" ? <Solid flat={平面图}><Xxx … /></Solid> : 平面图`。没有 WebGL 2 的浏览器不显示切换；画不出来时 `<Solid>` 换回平面图并说一句。
+- **立体模块**（默认导出一个组件）用 `src/lab/three/` 的工具包，照 `src/widgets/rf/DipolePattern3D.tsx` 写：
+  - `useSolid({ orbit, from, distance })`：画布、相机、拖动、失败时交给 `<Solid>`。`from` 是开场的视角，选和平面图一样的那个（正面、俯视），停半秒再转到 `orbit`；「减少动态效果」时直接停在 `orbit`。要没有透视的平行投影（正面看就是平面图表）给 `ortho`。
+  - `useScene(solid.stage, (kit) => build(kit, …))`：物体放进 `kit.root`，颜色写在 `kit.onTheme` 里（`themeColor("var(--…)")`、`mix(a, b, k)`，跟着浅色、深色走），标注用 `kit.pin`。`build` 返回更新函数，再用 `useEffect` 跟着 props 调，改完调 `stage.requestRender()`：有变化才画一帧，闲着不耗电。
+  - `<SolidView solid label>` 里放 `<SolidLabel ref>`：文字是 HTML，叠在画布上，不画进 3D。`stage.beyond(a, b, el)` 把标注放在线段末端的外侧，不压线。
+  - `parts.ts`：`tube`（看得清的粗线，WebGL 的线永远只有一个像素）、`Arrows`（一组箭头，每帧能动）、`shaded` + `paint`（有明暗的材质）。
+  - 鼠标拖动、方向键都能转；手指只横向转，上下滑照样滚动页面。
+  - 只从 `@/lab/three/*` 和 `@/lab/colors` 这类具体文件导入，不从 `@/lab` 索引导入、不引设计系统组件：按钮、说明文字放在实验里（见 `FourierLab` 的三个视角按钮），立体模块只管画布。
+- 模型（数学）放在不依赖 three.js 的文件里（如 `src/widgets/rf/dipole.ts`、`em-wave.ts`、`design/return-path.ts`），平面图和立体图共用，测试直接测它。
+- 读数照旧放在 `LabReadouts`，两种视图共用。
+- 测试：jsdom 没有 WebGL，课程冒烟测试看不到切换。新的立体实验登记到 `src/tests/solid-labs.ts`，`view3d.test.tsx`（画不出来时回到平面图）和 `solid-scenes.test.tsx`（换上假的渲染器，把每个滑块拖到两端、每个按钮点一遍，检查顶点里没有 NaN）就会覆盖它。
+
 ## 课前动画讲解
 
 课文开头可以放一段一分钟左右的配音动画，把这节课的要点先讲一遍。它是网页动画，不是视频文件：画面实时绘制，跟着声音走；声音只在点播放时才下载（一分钟约 470 KB）。示例是 `src/films/basics/ohms-law/`。
@@ -282,14 +308,16 @@ export function OhmsLawLab() {
 
 ```bash
 set -a; source ~/.config/letpot-film/minimax.env; set +a
-python3 scripts/films/build.py src/films/basics/ohms-law
+npx jim-learn-films build src/films/basics/ohms-law   # 管线在 jim-learn/kit 里，各门课共用
 ```
 
 - 旁白用口语写。数字写成要念的汉字（「五伏」「一八二七年」），屏幕上要显示成 5 V、1827 年的句子另写 `caption`。
 - `beats` 用句子里的词给画面定时：`"lawR": "电阻"` 就是念到「电阻」的那一刻（同一个词出现两次，按顺序往后找）。画面里写 `b.lawR`，音效也挂在 `"at": "lawR"` 上，改了旁白两边一起跟着动。
-- 画面只能是 `t` 的函数，不用 state、不用定时器，这样拖进度条、暂停、重播都对。工具在 `src/films/kit.tsx`：`enter` / `span` / `glide` 管时间，`T` 放文字，`Svg` + `Draw` 画线，`V` / `M` / `Frac` 拼公式（和课文的 KaTeX 用同一套字体）。坐标是舞台宽度的百分比（100 × 56.25）。
+- 画面只能是 `t` 的函数，不用 state、不用定时器，这样拖进度条、暂停、重播都对。工具在 `jim-learn/kit/films`（片子里照旧 `import … from "../../kit"`）：`enter` / `span` / `glide` 管时间，`spring` 给落点一点回弹，`pulse` 闪一下，`camera` + `World` 是镜头，`T` 放文字，`Svg` + `Draw` 画线，`V` / `M` / `Frac` 拼公式（和课文的 KaTeX 用同一套字体）。坐标是舞台宽度的百分比（100 × 56.25）。
 - 颜色和课文一致：电压橙、电流蓝。一屏只讲一件事，旧的退场再上新的。
-- 音效从 `scripts/films/sfx.py` 里选（`glass` 落定、`knock` 出现、`air` 转场、`thump` 开场），比 beats 少，轻放在人声下面。
+- 音效只标记少数时刻，不给每个词配音：开场一下（`thump` + `glass`），真正换场景时一口气（`air`，挂在句首、`offset` 为负，落在句间停顿里，两次至少隔 8 秒），一个结果落定时一声（`glass`，一句最多一个）。元素逐个出现不配音，画面自己会说。`knock` 留着备用，一般不用。一分钟 5–8 个。
+- 音量不写在 `film.json` 里：管线按响度把每个音效放在人声以下 18 dB，人声说话时再压低 6 dB，加软起音和低通，整段 −16 LUFS，最后用 ebur128 自检，有音效不在范围内就报错。规则和理由见 jim-learn 的 docs/kit.md「配音动画管线」。
+- **现有的 57 段**是换到 kit 之前用本仓库旧管线生成的（#8 的混音：音效按比人声低多少分档、写在每个音效的 `gain` 里）。`audio.mp3` 和 `timing.json` 原样保留，不重新生成；`film.json` 里的 `gain` 已经删掉（kit 的管线按响度定电平，不认这个字段）。**以后改到哪段，就用 `npx jim-learn-films build` 重建哪段**：人声有缓存的句子不重复计费；重建后响度自检如果报某个音效越界，按上面「一分钟 5–8 个、别叠在一起」减掉或挪开。没改的片子不用动。
 - 电路符号用课程里的 `src/lab/schematic.tsx`（`Resistor`、`Battery`、`Led`……），套在 `<Sym x y scale>` 里放到舞台上，线宽自动和舞台一致；符号不带 `label` / `value`，文字用 `<T>` 另放。
 - `src/tests/films.test.tsx` 会检查 `timing.json` 是否已按最新的 `film.json` 生成、每一帧有没有 `NaN`、画面有没有用到没定义的 beat。
 
@@ -298,9 +326,9 @@ python3 scripts/films/build.py src/films/basics/ohms-law
 开着 `npm run dev`，把一段动画的画面拍成一张联系表（每 2 秒一帧），并检查文字有没有出舞台、有没有压在别的文字上：
 
 ```bash
-node scripts/films/frames.mjs basics/ohms-law                 # .cache/films/frames/basics-ohms-law.png
-node scripts/films/frames.mjs basics/ohms-law --t 21,22.5 --w 960 --cols 2   # 放大看几帧
-node scripts/films/frames.mjs basics/ohms-law --dark
+npx jim-learn-films frames basics/ohms-law                 # .cache/films/frames/basics-ohms-law.png
+npx jim-learn-films frames basics/ohms-law --t 21,22.5 --w 960 --cols 2   # 放大看几帧
+npx jim-learn-films frames basics/ohms-law --dark
 ```
 
 逐帧看一遍，过关的标准：
@@ -310,6 +338,78 @@ node scripts/films/frames.mjs basics/ohms-law --dark
 - 文字不压文字、不压线，不出舞台；底部留 3 个单位的边。
 - 一屏一个重点，元素不超过 6～8 个；舞台左右都用上，不挤在中间一小块。
 - 浅色和深色都看一遍（`--dark`）。
+
+## 拆板子
+
+「拆板子」一栏的每节课拆一块真实的开源开发板，课文在 `src/content/boards/`，组件在 `src/widgets/boards/<板子>/`，共用的零件在 `src/widgets/boards/kit.tsx`：
+
+| 组件 | 用途 |
+| --- | --- |
+| `<BoardMap>` | 开头的整板框图。每块是一个按钮，点了跳到那一节；读完的块打勾（存在本机） |
+| `<BlockWalk>` + `<Layer tags>` | 一块的简化原理图，按「下一步」逐步讲。每一步列出要点亮的 `tags`，其余部分变淡；走到最后一步，框图上这一块打勾。手机上图会自动平移到亮的部分 |
+| `<Predict>` | 读这一块之前先回答的问题（一个标着「先猜一猜」的 `<Quiz>`） |
+| `<Concept to="课程 key">` | 说明文字里的概念，点开是那一课的小卡片（标题、一句话、链接），不离开这一页 |
+| `<SourceRef href>` | 到官方原理图上的哪一区、哪几个位号找到同一块 |
+
+每一块按同样的顺序写：`<Predict>` → `<BlockWalk>` → 有的话再放一个能动手的实验 → `<SourceRef>`。
+
+- 电路图自己按功能块重画、简化，不裁原图。事实（连接、取值）以官方原理图为准，写进组件开头的坐标注释。
+- 原图有署名或相同方式共享要求的（如 Arduino 的 CC BY-SA 4.0），在课末用 `<Note title="图从哪来">` 写明出处和许可。
+- 一块的图尽量不超过 560 宽；`BlockWalk` 在手机上会平移，自带实验的图最好 380 宽以内（`minScale` 可到 0.82），整张能放进手机屏幕。
+
+### 立体板子
+
+`<BoardMap>` 可以带一块立体的真板子（`solid` 属性），标题栏多一个「平面 / 立体」切换。立体图里：点下面一块，相机飞过去，这一块之外的元件变成半透明，相关的走线亮起来，光点从电的入口沿着真实的铜线往外跑；点元件，下面说它是干什么的。Uno 的 ON 灯常亮、L 灯照 Blink 亮一秒灭一秒，看串口那一块时 TX、RX 跟着闪。
+
+一块板子由这几样拼起来（照 `src/widgets/boards/uno/` 写）：
+
+| 文件 | 内容 |
+| --- | --- |
+| `board3d.json` | 板子的数据：外形、安装孔、每个元件的位号、封装、坐标、角度，焊盘、走线、过孔、铺铜、丝印，毫米，板子坐标。由 `scripts/boards/` 里的脚本从厂家的设计文件生成，不手写 |
+| `Solid.tsx` | 懒加载的一整块：`BoardLook`（板子的颜色 `FINISH`、每种封装长什么样 `PartLook`、哪几颗灯怎么亮），默认导出渲染 `<BoardTour>`（场景、下面的按钮和说明） |
+| `solid-copy.ts` | 只被 `Solid.tsx` 引用，跟着它一起按需下载：每一块要显示的元件、要点亮的网络（以及电从哪个元件进来）、标注；每一块的说明、每个元件的名字和作用，中英文 |
+| `Map.tsx` | `lazySolid(() => import("./Solid"))` 作为 `solid` 交给 `<BoardMap>`：课程本身只多一个切换，导览的文字也不跟着课程下载 |
+
+- 鼠标停在元件上会显示位号和名字，点了下面说它的作用；LED 的光晕点不中，点到的是灯本身或它下面的东西。
+- 封装的样子（`src/widgets/boards/three/parts.ts`）按数据手册的尺寸搭：芯片、阻容、LED、电解电容、排针排母、USB、DC 插座、按键、晶振……不够用就在自己板子的目录里写 `custom` 零件，用同一个文件导出的 `plastic`、`metal`、`box`、`marked`。
+- 有网络名的板图（EAGLE、KiCad）用 `nets` 点亮真实铜线，`from` 写这条网络由哪个元件供电或驱动；拿不到铜线的板子用 `links`，画成板子上方的弧线，一看就不是铜线本身。
+- 板子和元件用实物的颜色（`palette.ts`，每行带 `design-allow`），这是被教的内容本身；高亮的铜线、标注照旧用主题色。
+- 文字只写查得到的事实：元件的作用以原理图、数据手册和这一课的正文为准，查不到的元件就不写卡片，点了只显示位号。
+- 原始设计文件放在不进仓库的 `.cache/board-sources/`，只把提取出来的数据提交；许可写进课末的「图从哪来」。
+
+## 多语言
+
+中文在根路径（`/learn/basics/ohms-law`），英文在 `/en/` 下（`/en/learn/basics/ohms-law`），已发布的链接永远不变。语言的清单和前缀是 jim-learn/kit 的（`src/i18n/locale.ts` 转出），「是否发布」在 `src/site/site.config.ts` 的 `published`：没发布的语言在开发服务器上照样能打开 `/en/…`，但打包不生成它的页面、sitemap 不列、侧栏不出现语言切换，线上的 `/en/…` 落到 404。
+
+文字分四处放，每处都是「中文为主，英文按同样的键对上」，缺了英文就显示中文：
+
+| 什么 | 放在哪 |
+| --- | --- |
+| 课文 | `src/content/<章>/<课>.mdx` 旁边的 `<课>.en.mdx`：同样的 import、组件和小节，只译文字 |
+| 课名、章名、阶段名、摘要 | `src/curriculum/curriculum.en.ts`，按 id 对上 `curriculum.ts` |
+| 外壳、课程页、实验外框、动画播放器、账号的话 | jim-learn/kit 自带中英文；本课和它不同的几处（搜索框、术语表的例子、页面描述）在 `src/site/text.ts` |
+| 本课自己的话（工具箱、符号速查、首页、电路图和立体视图） | `src/i18n/site.ts`，`en` 的类型从 `zh` 推出，少一个键就编译不过 |
+| 交互组件里的话 | 组件文件里的 `COPY = { zh: {…}, en: {…} }`，用 `useCopy(COPY)` 读 |
+
+写组件时，界面上看得见的字都从 `COPY` 里取，不在 JSX 里直接写中文：
+
+```tsx
+const COPY = {
+  zh: { title: "欧姆定律实验台", series: (r: string) => `这只 ${r} 电阻的伏安特性` },
+  en: { title: "Ohm's law bench", series: (r: string) => `I–V line of this ${r} resistor` },
+}
+
+export function OhmsLawLab() {
+  const t = useCopy(COPY)
+  return <Lab title={t.title}>…</Lab>
+}
+```
+
+- 带数值的句子写成函数；句子里夹着公式或别的组件，写成返回 React 节点的函数。
+- 还没译的组件可以先只写 `zh`（`en` 可省），英文页上显示中文。一节课有了 `.en.mdx`，`lessons.test.tsx` 就会用英文渲染它，滑块拉到两头、按钮都点一遍，页面上出现任何汉字都会失败：这一课用到的组件都得先有英文。
+- 课文里的站内链接照写 `/learn/…`，英文页会自动加上 `/en`。
+- 动画讲解目前只有中文配音，英文页不显示。
+- 英文用美式拼写，句子短而具体，和中文的语气一致；术语用 `src/site/glossary-data.ts` 里的 `en`。
 
 ## 设计守则（有自动检查）
 

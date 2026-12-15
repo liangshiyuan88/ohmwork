@@ -1,13 +1,18 @@
 /**
- * Sidebar footer: links back to the repo and the author, and an appearance
- * toggle with only light and dark that follows the OS until someone picks.
+ * Sidebar footer: one line linking the repo and the author. Top bar: one appearance icon that
+ * switches between light and dark and follows the OS until someone picks.
  * The browser tab names the page you are on.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { TooltipProvider } from "@/components/ui/tooltip"
-import { AUTHOR, REPO_URL, Shell } from "@/site/Shell"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { MemoryRouter, Route, Routes } from "react-router"
+import { CourseProvider } from "jim-learn/kit"
+import { TooltipProvider } from "jim-learn/kit/ui"
+import { course } from "@/course"
+import { Shell } from "@/site/Shell"
+import { SITE } from "@/site/site.config"
+
+const { author: AUTHOR, repo: REPO_URL } = SITE
 
 let osDark = false
 let osListeners: (() => void)[] = []
@@ -22,21 +27,29 @@ const setOs = (dark: boolean) =>
 function renderShell(url = "/") {
   return render(
     <TooltipProvider>
-      <MemoryRouter initialEntries={[url]}>
-        <Routes>
-          <Route element={<Shell />}>
-            <Route index element={<div>home</div>} />
-            <Route path="*" element={<div>page</div>} />
-          </Route>
-        </Routes>
-      </MemoryRouter>
+      <CourseProvider course={course}>
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route element={<Shell />}>
+              <Route path="en">
+                <Route index element={<div>home</div>} />
+                <Route path="*" element={<div>page</div>} />
+              </Route>
+              <Route index element={<div>home</div>} />
+              <Route path="*" element={<div>page</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </CourseProvider>
     </TooltipProvider>,
   )
 }
 
-const toggle = () => screen.getByRole("radiogroup", { name: "外观" })
-const option = (name: string) => within(toggle()).getByRole("radio", { name })
-const isOn = (name: string) => option(name).getAttribute("aria-checked") === "true"
+// the desktop logo row and the mobile top bar each carry one; CSS shows one of them
+const toDark = () => screen.queryAllByRole("button", { name: "切换到深色" })
+const toLight = () => screen.queryAllByRole("button", { name: "切换到浅色" })
+/** The site currently shows this appearance (the icon offers the other one). */
+const showing = () => (toLight().length > 0 ? "dark" : "light")
 
 beforeEach(() => {
   localStorage.clear()
@@ -67,7 +80,7 @@ afterEach(() => {
 })
 
 describe("sidebar footer", () => {
-  it("links to the GitHub repo and credits the author, both in a new tab", () => {
+  it("is one line: the GitHub repo, then the author in small print, both in a new tab", () => {
     renderShell()
     const repo = screen.getByRole("link", { name: "GitHub" })
     expect(repo.getAttribute("href")).toBe(REPO_URL)
@@ -77,28 +90,34 @@ describe("sidebar footer", () => {
     expect(author.getAttribute("href")).toBe(AUTHOR.url)
     expect(author.getAttribute("target")).toBe("_blank")
     expect(author.getAttribute("rel")).toContain("noreferrer")
-    expect(author.closest("p")?.textContent).toContain("作者")
+    // same row, reading "GitHub by Jim Lin"
+    expect(repo.parentElement).toBe(author.parentElement?.parentElement)
+    expect(repo.parentElement?.textContent?.replace(/\s+/g, " ").trim()).toBe(`GitHub by ${AUTHOR.name}`)
   })
+})
 
-  it("offers light and dark only, no follow-the-system option", () => {
+describe("appearance", () => {
+  it("is one icon in the logo row, left of the collapse button", () => {
     renderShell()
-    const names = within(toggle()).getAllByRole("radio").map((r) => r.textContent)
-    expect(names).toEqual(["浅色", "深色"])
+    const collapse = screen.getByRole("button", { name: "收起侧边栏" })
+    const [desktop] = toDark()
+    expect(desktop.parentElement).toBe(collapse.parentElement)
+    expect(desktop.compareDocumentPosition(collapse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole("radiogroup")).toBeNull()
   })
 
   it("follows the OS when nothing has been picked", () => {
     osDark = true
     renderShell()
-    expect(isOn("深色")).toBe(true)
-    expect(isOn("浅色")).toBe(false)
+    expect(showing()).toBe("dark")
     expect(localStorage.getItem("appearance")).toBeNull()
   })
 
   it("keeps following the OS when it changes while the page is open", () => {
     renderShell()
-    expect(isOn("浅色")).toBe(true)
+    expect(showing()).toBe("light")
     setOs(true)
-    expect(isOn("深色")).toBe(true)
+    expect(showing()).toBe("dark")
     expect(document.documentElement.classList.contains("dark")).toBe(true)
     expect(localStorage.getItem("appearance")).toBeNull()
   })
@@ -107,24 +126,24 @@ describe("sidebar footer", () => {
     localStorage.setItem("appearance", "light")
     renderShell()
     setOs(true)
-    expect(isOn("浅色")).toBe(true)
+    expect(showing()).toBe("light")
     expect(document.documentElement.classList.contains("dark")).toBe(false)
   })
 
-  it("remembers a pick that differs from the OS, and hands back to the OS when the pick matches it", () => {
+  it("remembers a pick that differs from the OS, and hands back to the OS when switching back to it", () => {
     osDark = false
     renderShell()
-    expect(isOn("浅色")).toBe(true)
+    expect(showing()).toBe("light")
 
-    act(() => fireEvent.click(option("深色")))
+    act(() => fireEvent.click(toDark()[0]))
     expect(localStorage.getItem("appearance")).toBe("dark")
     expect(document.documentElement.classList.contains("dark")).toBe(true)
-    expect(isOn("深色")).toBe(true)
+    expect(showing()).toBe("dark")
 
-    act(() => fireEvent.click(option("浅色")))
+    act(() => fireEvent.click(toLight()[0]))
     expect(localStorage.getItem("appearance")).toBeNull()
     expect(document.documentElement.classList.contains("dark")).toBe(false)
-    expect(isOn("浅色")).toBe(true)
+    expect(showing()).toBe("light")
   })
 })
 

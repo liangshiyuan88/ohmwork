@@ -5,3 +5,5 @@ dist
 *.local
 .cache
 .claude/worktrees/
+# npm run dev:account (jim-learn's local account service)
+.account.sqlite*

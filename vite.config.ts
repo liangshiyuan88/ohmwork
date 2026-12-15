@@ -1,53 +1,38 @@
-import fs from "node:fs"
 import path from "node:path"
+import { configDefaults, defineConfig } from "vitest/config"
 import type { Plugin } from "vite"
-import { defineConfig } from "vitest/config"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 import mdx from "@mdx-js/rollup"
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
 import rehypeKatex from "rehype-katex"
-import { SITE_PAGES, notFoundHtml, pageHtml, rebaseAssetUrls, sitemapXml } from "./src/site/seo.ts"
+import { sitePages } from "jim-learn/kit/vite"
+import { seo } from "./src/site/seo.ts"
+import { SITE } from "./src/site/site.config.ts"
 
 /**
- * One HTML file per page, so a deep link answers 200 with its own title and share card
- * instead of falling through to 404.html. /learn/basics/ohms-law → learn/basics/ohms-law.html,
- * which GitHub Pages serves without the extension and ahead of a same-named directory.
- * <path>/index.html as well, so the same URL with a trailing slash also answers 200.
+ * Cloudflare Web Analytics. CF_WEB_ANALYTICS ("domain=token", several joined by commas) is a
+ * repository variable only the deploy build reads, so forks, local builds and previews ship no
+ * beacon. The token is public (every page carries it): a variable, not a secret. The beacon loads
+ * only on that domain or its subdomains.
  */
-function sitePages(): Plugin {
+function cfWebAnalytics(spec = process.env.CF_WEB_ANALYTICS?.trim()): Plugin {
+  const sites: Record<string, string> = {}
+  for (const entry of spec ? spec.split(",") : []) {
+    const [domain = "", token = ""] = entry.trim().split("=")
+    if (!/^[a-z0-9.-]+$/.test(domain) || !/^[0-9a-f]{32}$/.test(token)) throw new Error(`CF_WEB_ANALYTICS: bad entry "${entry}"`)
+    sites[domain] = token
+  }
+  const loader = `(function(m,h){for(var d in m)if(h===d||h.endsWith("."+d)){var s=document.createElement("script");s.defer=true;s.src="https://static.cloudflareinsights.com/beacon.min.js";s.setAttribute("data-cf-beacon",JSON.stringify({token:m[d]}));document.head.appendChild(s);return}})(${JSON.stringify(sites)},location.hostname)`
   return {
-    name: "ohmwork:site-pages",
+    name: "cf-web-analytics",
     apply: "build",
-    writeBundle({ dir }) {
-      // without these files every deep link is GitHub's bare 404: never skip quietly
-      if (!dir) throw new Error("ohmwork:site-pages: the build has no output directory")
-      const shell = fs.readFileSync(path.join(dir, "index.html"), "utf8")
-      const write = (file: string, html: string) => {
-        // assets are relative to the output root; each subdirectory needs its own way back
-        const depth = file.split("/").length - 1
-        fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
-        fs.writeFileSync(path.join(dir, file), rebaseAssetUrls(html, depth))
-      }
-      for (const page of SITE_PAGES) {
-        const html = pageHtml(shell, page)
-        if (page.path === "/") {
-          write("index.html", html)
-          continue
-        }
-        write(`${page.path.slice(1)}.html`, html)
-        write(`${page.path.slice(1)}/index.html`, html)
-      }
-      write("404.html", notFoundHtml(shell))
-      write("sitemap.xml", sitemapXml())
-    },
+    transformIndexHtml: () => (Object.keys(sites).length ? [{ tag: "script", children: loader, injectTo: "head" }] : []),
   }
 }
 
-export default defineConfig(({ command }) => ({
-  // relative asset URLs in built HTML; dev/test keep the root base (Vitest needs it)
-  base: command === "build" ? "./" : "/",
+export default defineConfig({
   plugins: [
     // Lessons are MDX: prose + formulas ($…$ via KaTeX) + live React widgets.
     {
@@ -60,13 +45,19 @@ export default defineConfig(({ command }) => ({
     },
     react(),
     tailwindcss(),
-    sitePages(),
+    // one HTML file per page (title, description, share card, language alternates), 404.html and sitemap.xml
+    sitePages(seo, { root: import.meta.dirname }),
+    cfWebAnalytics(),
   ],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
-  server: { port: 5273 },
+  server: { port: SITE.devPort },
   test: {
     environment: "jsdom",
-    setupFiles: ["src/tests/setup.ts"],
+    setupFiles: ["jim-learn/kit/testing/setup"],
+    // the kit goes through Vite like the tests do, so both import one react-router (and one React context)
+    server: { deps: { inline: ["jim-learn"] } },
     css: false,
+    // Worktrees under .claude/ carry their own copy of src/tests and node_modules: running those here fails on a second React.
+    exclude: [...configDefaults.exclude, ".claude/worktrees/**"],
   },
-}))
+})
