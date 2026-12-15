@@ -93,6 +93,44 @@ export const OG_ICONS = {
   ...Object.fromEntries(TOOLS.map((t) => [toolPath(t.id), t.icon])),
 }
 
+/**
+ * Vite emits asset URLs relative to the output root ("./assets/...", "./favicon.svg").
+ * The extra HTML files this build writes live in subfolders, so lift every local
+ * src/href back to the root with one "../" per directory. Absolute share-card
+ * URLs are left alone: Open Graph needs the full https URL.
+ */
+export function rebaseAssetUrls(html: string, depth: number): string {
+  if (depth <= 0) return html
+  const prefix = "../".repeat(depth)
+  return html.replace(/((?:src|href)=")(\.?\/[^"]+)(")/g, (whole, open: string, url: string, close: string) => {
+    if (url.startsWith("//")) return whole
+    return `${open}${prefix}${url.replace(/^\.?\//, "")}${close}`
+  })
+}
+
+/**
+ * GitHub Pages serves 404.html for unknown deep URLs but keeps the deep URL in the
+ * address bar, so static "./assets/..." would resolve to a nonexistent folder.
+ * Set a relative <base> before Vite's asset tags load: it works at any depth and
+ * still keeps dist/ movable to any subdirectory.
+ */
+export function withDynamicBase(html: string): string {
+  const script = `<script>
+      (function () {
+        var depth = location.pathname.split("/").filter(Boolean).length
+        var base = document.createElement("base")
+        base.href = depth ? "../".repeat(depth) : "./"
+        document.head.insertBefore(base, document.head.firstChild)
+      })()`
+  const charset = '<meta charset="UTF-8" />'
+  if (!html.includes(charset)) throw new Error(`withDynamicBase: index.html needs ${charset}`)
+  return html.replace(charset, `${charset}\n    ${script}\n    </script>`)
+}
+
+export function notFoundHtml(html: string): string {
+  return withDynamicBase(pageHtml(html, undefined))
+}
+
 export const { SITE_PAGES, pageMeta, pageHtml, sitemapXml, notFoundTitle, ogImagePath } = seo
 export const NOT_FOUND_TITLE = notFoundTitle()
 export { OG_TEMPLATE } from "jim-learn/kit/config"

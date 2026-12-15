@@ -1,3 +1,4 @@
+import fs from "node:fs"
 import path from "node:path"
 import { configDefaults, defineConfig } from "vitest/config"
 import type { Plugin } from "vite"
@@ -8,8 +9,38 @@ import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
 import rehypeKatex from "rehype-katex"
 import { sitePages } from "jim-learn/kit/vite"
-import { seo } from "./src/site/seo.ts"
+import { rebaseAssetUrls, seo, withDynamicBase } from "./src/site/seo.ts"
 import { SITE } from "./src/site/site.config.ts"
+
+/**
+ * The kit writes one HTML file per page, but Vite emits asset URLs relative to the output
+ * root. Fix them up after the kit has added its own preload links, so both the shell and the
+ * preloads resolve from the subfolder each page lives in. 404.html is different: the browser
+ * keeps the deep URL, so it gets a dynamic <base> instead of a fixed number of "../".
+ */
+function relativeHtmlAssets(): Plugin {
+  return {
+    name: "ohmwork:relative-html-assets",
+    apply: "build",
+    writeBundle({ dir }) {
+      if (!dir) throw new Error("ohmwork:relative-html-assets: the build has no output directory")
+      const fix = (file: string) => {
+        const html = fs.readFileSync(file, "utf8")
+        const rel = path.relative(dir, file).replace(/\\/g, "/")
+        const out = rel === "404.html" ? withDynamicBase(html) : rebaseAssetUrls(html, rel.split("/").length - 1)
+        if (out !== html) fs.writeFileSync(file, out)
+      }
+      const walk = (folder: string) => {
+        for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+          const file = path.join(folder, entry.name)
+          if (entry.isDirectory()) walk(file)
+          else if (entry.name.endsWith(".html")) fix(file)
+        }
+      }
+      walk(dir)
+    },
+  }
+}
 
 /**
  * Cloudflare Web Analytics. CF_WEB_ANALYTICS ("domain=token", several joined by commas) is a
@@ -32,7 +63,9 @@ function cfWebAnalytics(spec = process.env.CF_WEB_ANALYTICS?.trim()): Plugin {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // Asset URLs in built HTML must survive a move to any subdirectory; dev/test keep the root base.
+  base: command === "build" ? "./" : "/",
   plugins: [
     // Lessons are MDX: prose + formulas ($…$ via KaTeX) + live React widgets.
     {
@@ -47,6 +80,7 @@ export default defineConfig({
     tailwindcss(),
     // one HTML file per page (title, description, share card, language alternates), 404.html and sitemap.xml
     sitePages(seo, { root: import.meta.dirname }),
+    relativeHtmlAssets(),
     cfWebAnalytics(),
   ],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
@@ -60,4 +94,4 @@ export default defineConfig({
     // Worktrees under .claude/ carry their own copy of src/tests and node_modules: running those here fails on a second React.
     exclude: [...configDefaults.exclude, ".claude/worktrees/**"],
   },
-})
+}))
