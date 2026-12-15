@@ -10,12 +10,17 @@ import { Toaster, TooltipProvider } from "jim-learn/kit/ui"
 import { course } from "./course"
 import { App } from "./App"
 
+function routerBasename(): string | undefined {
+  const base = new URL("../", import.meta.url).pathname.replace(/\/+$/, "")
+  return base || undefined
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <LucideProvider strokeWidth={1.75}>
       <TooltipProvider>
         <CourseProvider course={course}>
-          <BrowserRouter>
+          <BrowserRouter basename={routerBasename()}>
             <App />
           </BrowserRouter>
         </CourseProvider>
